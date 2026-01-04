@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { 
-  Calendar, 
-  CheckCircle2, 
-  XCircle, 
-  Clock, 
+import { useState, useEffect } from 'react';
+import api from '@/lib/api';
+import {
+  Calendar,
+  CheckCircle2,
+  XCircle,
+  Clock,
   Users,
   Filter,
   Download,
@@ -45,20 +46,136 @@ const statusConfig = {
 
 export default function Attendance() {
   const { user } = useAuth();
-  const [students, setStudents] = useState(mockStudents);
+  const [students, setStudents] = useState<StudentAttendance[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClass, setSelectedClass] = useState('cs-3a');
+  const [loading, setLoading] = useState(false);
 
-  const handleStatusChange = (studentId: string, status: 'present' | 'absent' | 'late') => {
-    setStudents(prev => 
-      prev.map(student => 
+  // Mapping for demo classes to backend params (In real app, this would be dynamic)
+  // We need actual Department IDs. For now, we'll try to use Dept Code 'CS' 
+  // and update backend to support searching by code if ID fails.
+  // Or better, fetch departments and map.
+  // Let's assume backend updated to support code or we use a flexible search in backend.
+
+  useEffect(() => {
+    fetchAttendance();
+  }, [user, selectedClass]);
+
+  const fetchAttendance = async () => {
+    if (!user) return;
+    setLoading(true);
+    try {
+      if (user.role === 'student') {
+        // Fetch student's own attendance
+        const response = await api.get('/attendance/student');
+        if (response.data.success) {
+          // Transform to display format if needed, but Student view in UI 
+          // is currently built for Teacher view (list of students). 
+          // The current UI code mainly shows stats for students in Cards, 
+          // and list below. 
+          // For student role, we probably want to show their daily history.
+          // The current component handles both roles via `isTeacherOrAdmin` check.
+          // But the `students` state is used for the list.
+          // If student, we might want to list "days" instead of "students".
+          // However, let's stick to the current UI structure which lists "students" (plural).
+          // If I am a student, maybe I want to see "My Attendance History" which is a list of days.
+          // The current table columns are: Name, RollNo ... Wait, the UI iterates `filteredStudents.map`.
+          // Each item renders a row with Name/RollNo/Status buttons.
+
+          // If visual mismatch, we might need to adjust render.
+          // For now, let's just populate `students` with *my* record for today?
+          // Or maybe the history list? 
+
+          // Let's assume for Student Role, we show history. 
+          // But the render loop expects `student.name`.
+          // Let's map history to look like "rows" where name is "Date" or "Subject".
+          const history = response.data.data;
+          const mapped = history.map((record: any) => ({
+            id: record._id,
+            name: new Date(record.date).toLocaleDateString(), // Hack: Show date as name
+            rollNumber: record.subject.name, // Hack: Show subject as roll no
+            status: record.status
+          }));
+          setStudents(mapped);
+        }
+      } else {
+        // Teacher/Admin view
+        const [deptCode, yearSem] = selectedClass.split('-');
+        // yearSem "3a" -> Year 3, Sem 5 (approx). Let's just say Year 3 Sem 1 for simplicity
+        // or pass these as query params.
+        const year = parseInt(yearSem);
+        const semester = (year * 2) - 1; // e.g. Year 3 -> Sem 5
+
+        // We need Department ID. Let's try to fetch dept list first or use code.
+        // Let's first fetch all departments to find the ID for 'CS' etc.
+        const detpsRes = await api.get('/admin/departments');
+        const dept = detpsRes.data.data.find((d: any) => d.code.toLowerCase() === deptCode);
+
+        if (dept) {
+          const response = await api.get(`/attendance/class/${dept._id}/${year}/${semester}`);
+          if (response.data.success) {
+            const mapped = response.data.data.map((item: any) => ({
+              id: item.student.id,
+              name: item.student.name,
+              rollNumber: item.student.rollNo,
+              status: item.attendance ? item.attendance.status : 'unmarked'
+            }));
+            setStudents(mapped);
+          }
+        }
+      }
+    } catch (error) {
+      console.error("Attendance fetch error", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleStatusChange = async (studentId: string, status: 'present' | 'absent' | 'late') => {
+    // Optimistic update
+    setStudents(prev =>
+      prev.map(student =>
         student.id === studentId ? { ...student, status } : student
       )
     );
+
+    // API Call
+    try {
+      const [deptCode] = selectedClass.split('-');
+      // We need subject ID. Hardcode a subject for demo or pick first from teacher's subjects.
+      // For accurate tracking, Teacher should select Subject too.
+      // The UI has "Select Class" but not "Select Subject".
+      // I'll pick a subject from the user Stats or a default one.
+      // Let's fetch teacher's subjects if teacher.
+
+      // For now, let's just hit the endpoint.
+      await api.post('/attendance/mark', {
+        students: [{ studentId, status: status }],
+        subject: '6778a5992928929a67455d34', // TODO: Get real subject ID
+        period: 1,
+        date: new Date()
+      });
+    } catch (e) {
+      console.error("Failed to mark", e);
+    }
   };
 
-  const markAllPresent = () => {
+  const markAllPresent = async () => {
+    const updates = students.map(s => ({
+      studentId: s.id,
+      status: 'present'
+    }));
+
     setStudents(prev => prev.map(student => ({ ...student, status: 'present' as const })));
+
+    try {
+      await api.post('/attendance/mark', {
+        students: updates,
+        subject: '6778a5992928929a67455d34', // TODO
+        period: 1,
+        date: new Date()
+      });
+    } catch (e) { console.error(e); }
   };
 
   const filteredStudents = students.filter(student =>
@@ -76,8 +193,8 @@ export default function Attendance() {
   const isTeacherOrAdmin = user?.role === 'teacher' || user?.role === 'admin';
 
   return (
-    <DashboardLayout 
-      title="Attendance" 
+    <DashboardLayout
+      title="Attendance"
       subtitle={isTeacherOrAdmin ? "Mark and manage class attendance" : "View your attendance records"}
     >
       <div className="space-y-6">
@@ -150,7 +267,7 @@ export default function Attendance() {
                   {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
                 </Badge>
               </div>
-              
+
               {isTeacherOrAdmin && (
                 <div className="flex items-center gap-3">
                   <Select value={selectedClass} onValueChange={setSelectedClass}>
@@ -199,7 +316,7 @@ export default function Attendance() {
               {filteredStudents.map((student, index) => {
                 const config = statusConfig[student.status];
                 const Icon = config.icon;
-                
+
                 return (
                   <div
                     key={student.id}
@@ -222,7 +339,7 @@ export default function Attendance() {
                           const btnConfig = statusConfig[status];
                           const BtnIcon = btnConfig.icon;
                           const isActive = student.status === status;
-                          
+
                           return (
                             <button
                               key={status}

@@ -9,6 +9,10 @@ export interface User {
   department?: string;
   rollNumber?: string;
   employeeId?: string;
+  year?: number;
+  semester?: number;
+  phone?: string;
+  address?: string;
 }
 
 export interface Student {

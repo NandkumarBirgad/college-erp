@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { 
-  Bell, 
-  Plus, 
-  Search, 
+import { useState, useEffect } from 'react';
+import api from '@/lib/api';
+import {
+  Bell,
+  Plus,
+  Search,
   Filter,
   Calendar,
   User,
@@ -79,10 +80,55 @@ const priorityColors = {
 
 export default function Notices() {
   const { user } = useAuth();
-  const [notices, setNotices] = useState(mockNotices);
+  const [notices, setNotices] = useState<Notice[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedNotice, setSelectedNotice] = useState<Notice | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    fetchNotices();
+  }, [user]);
+
+  const fetchNotices = async () => {
+    try {
+      setIsLoading(true);
+      const response = await api.get('/notice');
+      if (response.data.success) {
+        // Transform backend notice to frontend Notice type
+        const mappedNotices: Notice[] = response.data.data.map((n: any) => ({
+          id: n._id,
+          title: n.title,
+          content: n.content,
+          author: n.createdBy?.name || 'Unknown',
+          authorRole: n.createdBy?.role || 'admin', // assuming role is populated
+          targetAudience: n.audience?.type === 'department' ? 'students' : (n.audience?.type === 'all' ? 'all' : 'teachers'), // simplify mapping
+          department: n.audience?.department,
+          createdAt: new Date(n.createdAt),
+          isRead: n.readBy.some((r: any) => r.user === user?.id),
+          priority: n.priority
+        }));
+        setNotices(mappedNotices);
+      }
+    } catch (error) {
+      console.error('Failed to fetch notices:', error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const markAsRead = async (noticeId: string) => {
+    try {
+      await api.put(`/notice/${noticeId}/read`);
+      setNotices(prev =>
+        prev.map(notice =>
+          notice.id === noticeId ? { ...notice, isRead: true } : notice
+        )
+      );
+    } catch (error) {
+      console.error('Failed to mark read:', error);
+    }
+  };
 
   const canCreateNotice = user?.role === 'teacher' || user?.role === 'admin';
 
@@ -91,7 +137,7 @@ export default function Notices() {
     const minutes = Math.floor(diff / 60000);
     const hours = Math.floor(minutes / 60);
     const days = Math.floor(hours / 24);
-    
+
     if (minutes < 60) return `${minutes} minutes ago`;
     if (hours < 24) return `${hours} hours ago`;
     if (days < 7) return `${days} days ago`;
@@ -103,17 +149,9 @@ export default function Notices() {
     notice.content.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const markAsRead = (noticeId: string) => {
-    setNotices(prev => 
-      prev.map(notice => 
-        notice.id === noticeId ? { ...notice, isRead: true } : notice
-      )
-    );
-  };
-
   return (
-    <DashboardLayout 
-      title="Notices & Announcements" 
+    <DashboardLayout
+      title="Notices & Announcements"
       subtitle="Stay updated with the latest announcements"
     >
       <div className="space-y-6">
@@ -200,7 +238,7 @@ export default function Notices() {
         {/* Notices Grid */}
         <div className="grid gap-4">
           {filteredNotices.map((notice, index) => (
-            <Card 
+            <Card
               key={notice.id}
               className={cn(
                 "shadow-card cursor-pointer transition-all duration-200 hover:shadow-lg group animate-slide-up",
@@ -243,7 +281,7 @@ export default function Notices() {
                       </Badge>
                     </div>
                   </div>
-                  
+
                   {canCreateNotice && (
                     <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                       <Button variant="ghost" size="icon" className="h-8 w-8">
@@ -281,7 +319,7 @@ export default function Notices() {
                     </span>
                     <span className="flex items-center gap-1.5">
                       <Calendar className="w-4 h-4" />
-                      {selectedNotice.createdAt.toLocaleDateString('en-US', { 
+                      {selectedNotice.createdAt.toLocaleDateString('en-US', {
                         weekday: 'long',
                         year: 'numeric',
                         month: 'long',

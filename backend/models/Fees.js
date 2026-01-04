@@ -19,9 +19,8 @@ const feesSchema = new mongoose.Schema({
   receipts: [String]
 }, { timestamps: true });
 
-feesSchema.pre('save', function (next) {
+feesSchema.pre('save', function () {
   this.pendingAmount = this.totalAmount - this.paidAmount;
-  next();
 });
 
 const Fees = mongoose.model('Fees', feesSchema);

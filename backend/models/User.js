@@ -55,10 +55,19 @@ const userSchema = new mongoose.Schema(
 );
 
 // 🔐 Hash password
-userSchema.pre('save', async function (next) {
-  if (!this.isModified('password')) return next();
-  this.password = await bcrypt.hash(this.password, 12);
-  next();
+userSchema.pre('save', async function () {
+  if (!this.isModified('password')) return;
+
+  // Prevent double hashing if password is modified multiple times or manually hashed
+  if (this.password && (this.password.startsWith('$2b$') || this.password.startsWith('$2a$'))) {
+    return;
+  }
+
+  try {
+    this.password = await bcrypt.hash(this.password, 12);
+  } catch (err) {
+    throw new Error(err);
+  }
 });
 
 // 🔑 Compare password

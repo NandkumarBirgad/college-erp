@@ -134,4 +134,75 @@ studentRouter.get('/leave-requests', authenticate, authorize('student'), async (
   }
 });
 
+// Get Student List (Admin/Teacher view with stats)
+studentRouter.get('/list', authenticate, authorize('admin', 'teacher'), async (req, res) => {
+  try {
+    const { department, year, semester, search } = req.query;
+
+    const query = { role: 'student', isActive: true };
+    if (department) {
+      // If department is a name (e.g. from frontend filter), we might need to find ID, 
+      // but frontend usually sends "Computer Science". 
+      // If backend stores ObjectID, we need to resolve it. 
+      // Assuming frontend might send name, let's try to match by name if not ObjectId.
+      if (mongoose.Types.ObjectId.isValid(department)) {
+        query.department = department;
+      } else {
+        const deptDoc = await mongoose.model('Department').findOne({ name: department });
+        if (deptDoc) query.department = deptDoc._id;
+      }
+    }
+    if (year) query.year = parseInt(year);
+    if (semester) query.semester = parseInt(semester);
+    if (search) {
+      query.$or = [
+        { name: { $regex: search, $options: 'i' } },
+        { email: { $regex: search, $options: 'i' } },
+        { rollNo: { $regex: search, $options: 'i' } }
+      ];
+    }
+
+    const students = await mongoose.model('User').find(query)
+      .select('name email rollNo department year semester phone photo')
+      .populate('department', 'name');
+
+    // Aggregate stats for each student
+    const studentsWithStats = await Promise.all(students.map(async (student) => {
+      // 1. Attendance Percentage
+      const attendanceStats = await Attendance.aggregate([
+        { $match: { student: student._id } },
+        { $group: { _id: '$status', count: { $sum: 1 } } }
+      ]);
+      const total = attendanceStats.reduce((sum, s) => sum + s.count, 0);
+      const present = attendanceStats.find(s => s._id === 'present')?.count || 0;
+      const percentage = total > 0 ? Math.round((present / total) * 100) : 0;
+
+      // 2. Fee Status
+      const feeRecord = await Fees.findOne({ student: student._id, academicYear: '2025-2026' });
+      let feeStatus = 'pending';
+      if (feeRecord) {
+        if (feeRecord.paidAmount >= feeRecord.totalAmount) feeStatus = 'paid';
+        else if (feeRecord.paidAmount > 0) feeStatus = 'partial';
+      }
+
+      return {
+        id: student._id,
+        name: student.name,
+        email: student.email,
+        rollNumber: student.rollNo,
+        department: student.department?.name || 'N/A',
+        year: student.year,
+        semester: student.semester,
+        attendancePercentage: percentage,
+        feeStatus,
+        avatar: student.photo
+      };
+    }));
+
+    res.json({ success: true, data: studentsWithStats });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 module.exports = studentRouter;

@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { 
-  Users, 
-  Plus, 
-  Search, 
+import { useState, useEffect } from 'react';
+import api from '@/lib/api';
+import {
+  Users,
+  Plus,
+  Search,
   Filter,
   MoreVertical,
   Mail,
@@ -19,26 +20,17 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { 
-  DropdownMenu, 
-  DropdownMenuContent, 
-  DropdownMenuItem, 
-  DropdownMenuTrigger 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Student } from '@/types';
 import { cn } from '@/lib/utils';
-
-const mockStudents: Student[] = [
-  { id: '1', name: 'Rahul Sharma', email: 'rahul@college.edu', rollNumber: 'CS2024001', department: 'Computer Science', year: 3, semester: 5, attendancePercentage: 87, feeStatus: 'paid' },
-  { id: '2', name: 'Priya Patel', email: 'priya@college.edu', rollNumber: 'CS2024002', department: 'Computer Science', year: 3, semester: 5, attendancePercentage: 92, feeStatus: 'paid' },
-  { id: '3', name: 'Amit Kumar', email: 'amit@college.edu', rollNumber: 'CS2024003', department: 'Computer Science', year: 3, semester: 5, attendancePercentage: 68, feeStatus: 'pending' },
-  { id: '4', name: 'Sneha Reddy', email: 'sneha@college.edu', rollNumber: 'IT2024001', department: 'Information Technology', year: 2, semester: 3, attendancePercentage: 95, feeStatus: 'paid' },
-  { id: '5', name: 'Vikram Singh', email: 'vikram@college.edu', rollNumber: 'IT2024002', department: 'Information Technology', year: 2, semester: 3, attendancePercentage: 73, feeStatus: 'partial' },
-  { id: '6', name: 'Anjali Gupta', email: 'anjali@college.edu', rollNumber: 'EC2024001', department: 'Electronics', year: 4, semester: 7, attendancePercentage: 88, feeStatus: 'paid' },
-];
 
 const feeStatusColors = {
   paid: 'bg-success/10 text-success border-success/20',
@@ -47,26 +39,54 @@ const feeStatusColors = {
 };
 
 export default function Students() {
-  const [searchQuery, setSearchQuery] = useState('');
+  const [students, setStudents] = useState<Student[]>([]);
   const [departmentFilter, setDepartmentFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const filteredStudents = mockStudents.filter(student => {
-    const matchesSearch = 
-      student.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      student.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      student.rollNumber.toLowerCase().includes(searchQuery.toLowerCase());
-    
-    const matchesDepartment = departmentFilter === 'all' || student.department === departmentFilter;
-    
-    return matchesSearch && matchesDepartment;
-  });
+  // Fetch students from API
+  useEffect(() => {
+    fetchStudents();
+  }, [departmentFilter, searchQuery]);
 
-  const departments = [...new Set(mockStudents.map(s => s.department))];
+  const fetchStudents = async () => {
+    try {
+      setIsLoading(true);
+      const params = new URLSearchParams();
+      if (departmentFilter !== 'all') params.append('department', departmentFilter);
+      if (searchQuery) params.append('search', searchQuery);
+
+      const response = await api.get(`/student/list?${params.toString()}`);
+      if (response.data.success) {
+        setStudents(response.data.data);
+      }
+    } catch (error) {
+      console.error('Failed to fetch students:', error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const filteredStudents = students;
+  // API handles filtering now, or we can do client side if we fetch all.
+  // Since we fetch with filters, let's trust API for now, or just fetch all and filter client side
+  // if list is small. The backend API implementation supports filtering.
+  // let's use the students state directly.
+
+  const departments = Array.from(new Set(students.map(s => s.department)));
+
+  // Calculate basic stats from fetched data
+  const stats = {
+    total: students.length,
+    feesPaid: students.filter(s => s.feeStatus === 'paid').length,
+    lowAttendance: students.filter(s => s.attendancePercentage < 75).length,
+    departmentsCount: departments.length
+  };
 
   return (
-    <DashboardLayout 
-      title="Students" 
+    <DashboardLayout
+      title="Students"
       subtitle="Manage student records and information"
     >
       <div className="space-y-6">
@@ -79,7 +99,7 @@ export default function Students() {
                   <Users className="w-5 h-5 text-primary" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">{mockStudents.length}</p>
+                  <p className="text-2xl font-bold">{stats.total}</p>
                   <p className="text-xs text-muted-foreground">Total Students</p>
                 </div>
               </div>
@@ -92,7 +112,7 @@ export default function Students() {
                   <GraduationCap className="w-5 h-5 text-success" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">{mockStudents.filter(s => s.feeStatus === 'paid').length}</p>
+                  <p className="text-2xl font-bold">{stats.feesPaid}</p>
                   <p className="text-xs text-muted-foreground">Fees Paid</p>
                 </div>
               </div>
@@ -105,7 +125,7 @@ export default function Students() {
                   <Users className="w-5 h-5 text-warning" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">{mockStudents.filter(s => s.attendancePercentage < 75).length}</p>
+                  <p className="text-2xl font-bold">{stats.lowAttendance}</p>
                   <p className="text-xs text-muted-foreground">Low Attendance</p>
                 </div>
               </div>
@@ -118,7 +138,7 @@ export default function Students() {
                   <GraduationCap className="w-5 h-5 text-accent" />
                 </div>
                 <div>
-                  <p className="text-2xl font-bold">{departments.length}</p>
+                  <p className="text-2xl font-bold">{stats.departmentsCount}</p>
                   <p className="text-xs text-muted-foreground">Departments</p>
                 </div>
               </div>
@@ -254,8 +274,8 @@ export default function Students() {
                 </thead>
                 <tbody>
                   {filteredStudents.map((student, index) => (
-                    <tr 
-                      key={student.id} 
+                    <tr
+                      key={student.id}
                       className="border-b hover:bg-muted/30 transition-colors animate-slide-up"
                       style={{ animationDelay: `${index * 50}ms` }}
                     >
@@ -278,7 +298,7 @@ export default function Students() {
                       <td className="p-4">
                         <div className="flex items-center gap-2">
                           <div className="w-20 h-2 bg-muted rounded-full overflow-hidden">
-                            <div 
+                            <div
                               className={cn(
                                 "h-full rounded-full transition-all",
                                 student.attendancePercentage >= 75 ? "bg-success" : "bg-warning"
